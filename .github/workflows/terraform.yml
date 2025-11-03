@@ -1,0 +1,197 @@
+name: 'OpenTofu CI/CD'
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+env:
+  TF_VERSION: '1.6.0'
+  OCI_CLI_VERSION: '3.36.0'
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  terraform-validate:
+    name: 'Validate'
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Setup OpenTofu
+      uses: opentofu/setup-opentofu@v1
+      with:
+        tofu_version: ${{ env.TF_VERSION }}
+
+    - name: Terraform Format Check
+      id: fmt
+      run: tofu fmt -check -recursive
+      continue-on-error: true
+
+    - name: Terraform Init
+      id: init
+      run: tofu init -backend=false
+
+    - name: Terraform Validate
+      id: validate
+      run: tofu validate -no-color
+
+    - name: Comment Format Check on PR
+      if: github.event_name == 'pull_request' && steps.fmt.outcome == 'failure'
+      uses: actions/github-script@v7
+      with:
+        github-token: ${{ secrets.GITHUB_TOKEN }}
+        script: |
+          const output = `#### Terraform Format and Style 🖌\`${{ steps.fmt.outcome }}\`
+
+          Please run \`tofu fmt -recursive\` to fix formatting issues.`;
+
+          github.rest.issues.createComment({
+            issue_number: context.issue.number,
+            owner: context.repo.owner,
+            repo: context.repo.repo,
+            body: output
+          })
+
+  terraform-plan:
+    name: 'Plan'
+    runs-on: ubuntu-latest
+    needs: terraform-validate
+    if: github.event_name == 'pull_request'
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Setup OpenTofu
+      uses: opentofu/setup-opentofu@v1
+      with:
+        tofu_version: ${{ env.TF_VERSION }}
+
+    - name: Configure OCI Credentials
+      run: |
+        mkdir -p ~/.oci
+        echo "${{ secrets.OCI_PRIVATE_KEY }}" > ~/.oci/oci_api_key.pem
+        chmod 600 ~/.oci/oci_api_key.pem
+
+    - name: Create terraform.tfvars
+      run: |
+        cat > terraform.tfvars <<EOF
+        tenancy_ocid     = "${{ secrets.OCI_TENANCY_OCID }}"
+        user_ocid        = "${{ secrets.OCI_USER_OCID }}"
+        fingerprint      = "${{ secrets.OCI_FINGERPRINT }}"
+        private_key_path = "$HOME/.oci/oci_api_key.pem"
+        region           = "${{ secrets.OCI_REGION }}"
+        compartment_ocid = "${{ secrets.OCI_COMPARTMENT_OCID }}"
+        ssh_public_key   = "${{ secrets.SSH_PUBLIC_KEY }}"
+        EOF
+
+    - name: Terraform Init
+      id: init
+      run: tofu init
+
+    - name: Terraform Plan
+      id: plan
+      run: tofu plan -no-color -out=tfplan
+      continue-on-error: true
+
+    - name: Comment Plan on PR
+      uses: actions/github-script@v7
+      if: github.event_name == 'pull_request'
+      with:
+        github-token: ${{ secrets.GITHUB_TOKEN }}
+        script: |
+          const fs = require('fs');
+          const plan = '${{ steps.plan.outputs.stdout }}';
+
+          const output = `#### Terraform Plan 📖\`${{ steps.plan.outcome }}\`
+
+          <details><summary>Show Plan</summary>
+
+          \`\`\`terraform
+          ${plan}
+          \`\`\`
+
+          </details>
+
+          *Pusher: @${{ github.actor }}, Action: \`${{ github.event_name }}\`, Workflow: \`${{ github.workflow }}\`*`;
+
+          github.rest.issues.createComment({
+            issue_number: context.issue.number,
+            owner: context.repo.owner,
+            repo: context.repo.repo,
+            body: output
+          })
+
+    - name: Upload Plan
+      uses: actions/upload-artifact@v4
+      with:
+        name: tfplan
+        path: tfplan
+        retention-days: 5
+
+  terraform-apply:
+    name: 'Apply'
+    runs-on: ubuntu-latest
+    needs: terraform-validate
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    environment:
+      name: production
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Setup OpenTofu
+      uses: opentofu/setup-opentofu@v1
+      with:
+        tofu_version: ${{ env.TF_VERSION }}
+
+    - name: Configure OCI Credentials
+      run: |
+        mkdir -p ~/.oci
+        echo "${{ secrets.OCI_PRIVATE_KEY }}" > ~/.oci/oci_api_key.pem
+        chmod 600 ~/.oci/oci_api_key.pem
+
+    - name: Create terraform.tfvars
+      run: |
+        cat > terraform.tfvars <<EOF
+        tenancy_ocid     = "${{ secrets.OCI_TENANCY_OCID }}"
+        user_ocid        = "${{ secrets.OCI_USER_OCID }}"
+        fingerprint      = "${{ secrets.OCI_FINGERPRINT }}"
+        private_key_path = "$HOME/.oci/oci_api_key.pem"
+        region           = "${{ secrets.OCI_REGION }}"
+        compartment_ocid = "${{ secrets.OCI_COMPARTMENT_OCID }}"
+        ssh_public_key   = "${{ secrets.SSH_PUBLIC_KEY }}"
+        EOF
+
+    - name: Terraform Init
+      id: init
+      run: tofu init
+
+    - name: Terraform Plan
+      id: plan
+      run: tofu plan -no-color -out=tfplan
+
+    - name: Terraform Apply
+      id: apply
+      run: tofu apply -auto-approve tfplan
+
+    - name: Terraform Output
+      id: output
+      run: tofu output -json > outputs.json
+
+    - name: Upload Outputs
+      uses: actions/upload-artifact@v4
+      with:
+        name: terraform-outputs
+        path: outputs.json
+        retention-days: 30

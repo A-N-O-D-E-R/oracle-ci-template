@@ -1,0 +1,48 @@
+# OCI Provider Configuration
+# Copy this file to terraform.tfvars and fill in your values
+
+# OCI Authentication
+tenancy_ocid     = "ocid1.tenancy.oc1..aaaaaaaXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX"
+user_ocid        = "ocid1.user.oc1..aaaaaaaXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX"
+fingerprint      = "aa:bb:cc:dd:ee:ff:00:11:22:33:44:55:66:77:88:99"
+private_key_path = "~/.oci/oci_api_key.pem"
+region           = "us-ashburn-1"
+
+# Compartment (can be the same as tenancy_ocid for root compartment)
+compartment_ocid = "ocid1.compartment.oc1..aaaaaaaXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX"
+
+# Network Configuration
+vcn_cidr_block    = "10.0.0.0/16"
+vcn_display_name  = "vcn-free-tier"
+subnet_cidr_block = "10.0.1.0/24"
+
+# Compute Instance Configuration
+# Choose one of the Always Free shapes:
+# - VM.Standard.E2.1.Micro (AMD, 1 OCPU, 1GB RAM) - 2 instances free
+# - VM.Standard.A1.Flex (ARM, up to 4 OCPUs, 24GB RAM total) - shared across all A1 instances
+instance_shape                      = "VM.Standard.E2.1.Micro"
+instance_display_name               = "instance-free-tier"
+
+# For A1.Flex shape only (uncomment if using A1.Flex):
+# instance_shape_config_ocpus = 2
+# instance_shape_config_memory_in_gbs = 12
+
+# SSH Public Key (paste your public key here)
+ssh_public_key = "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQ... your-email@example.com"
+
+# OS Configuration
+instance_os         = "Oracle Linux"
+instance_os_version = "8"
+
+# Autonomous Database (Optional - Always Free: 2 databases)
+create_adb       = false
+adb_display_name = "adb-free-tier"
+adb_db_name      = "adbfreetier"
+# adb_admin_password = "YourSecurePassword123!"  # 12-30 chars, uppercase, lowercase, numbers
+
+# Tags
+freeform_tags = {
+  "Environment" = "Development"
+  "ManagedBy"   = "OpenTofu"
+  "Project"     = "OCI-Free-Tier"
+}
